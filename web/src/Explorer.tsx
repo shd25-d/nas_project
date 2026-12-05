@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type DragEvent } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, FileArchive, Check, ChevronRight, CircleAlert, Code2, FileText, FolderClosed, FolderPlus, Grid2X2, HardDrive, Image, List, LogOut, Menu, MoreHorizontal, MoveRight, Pencil, RefreshCw, Search, ShieldCheck, Trash2, UploadCloud, Video, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, FileArchive, ChevronDown, Check, ChevronRight, CircleAlert, Code2, FileText, FolderClosed, FolderPlus, Grid2X2, HardDrive, Image, List, LogOut, Menu, MoreHorizontal, MoveRight, Pencil, RefreshCw, Search, ShieldCheck, Trash2, UploadCloud, Video, X } from 'lucide-react';
 import { api, archiveURL, bytes, contentURL, downloadArchive, downloadFile, upload } from './api';
 import { Brand, Dialog, FileIcon, Spinner } from './components';
+import { planUploads } from './uploads';
 const Viewer = lazy(() => import('./Viewer'));
 import type { Category, Entry, Listing, Session } from './types';
 
@@ -14,7 +15,7 @@ const categories = [
 ] as const;
 const kindLabel: Record<string, string> = { folder: '폴더', image: '이미지', pdf: 'PDF 문서', docx: 'Word 문서', text: '코드 · 텍스트', video: '동영상', audio: '오디오', other: '파일' };
 type Action = { type: 'folder' } | { type: 'rename' | 'move' | 'delete'; entry: Entry };
-interface UploadItem { name: string; progress: number; status: 'waiting' | 'uploading' | 'done' | 'failed'; error?: string }
+interface UploadItem { name: string; progress: number; status: 'waiting' | 'preparing' | 'uploading' | 'done' | 'failed'; error?: string }
 
 function ActionDialog({ action, path, onClose, onDone }: { action: Action; path: string; onClose: () => void; onDone: () => void }) {
   const entry = 'entry' in action ? action.entry : null;
@@ -64,6 +65,9 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement | null>(null);
+  const [uploadMenu, setUploadMenu] = useState(false);
+  const [folderSupported] = useState(() => 'webkitdirectory' in document.createElement('input'));
   const uploadController = useRef<AbortController | null>(null);
   const activeUpload = useRef(false);
   const dragDepth = useRef(0);
@@ -82,8 +86,8 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
   useEffect(() => { setListing(null); setSearch(''); void refresh(); }, [path, refresh]);
   useEffect(() => {
     const pop = () => { setPath(new URLSearchParams(location.search).get('folder') || ''); setViewer(null); };
-    const closeMenu = (event: PointerEvent) => { if (!(event.target as Element).closest('.file-menu')) setMenu(null); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setMenu(null); setSidebar(false); } };
+    const closeMenu = (event: PointerEvent) => { if (!(event.target as Element).closest('.file-menu')) setMenu(null); if (!(event.target as Element).closest('.upload-picker')) setUploadMenu(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setMenu(null); setSidebar(false); setUploadMenu(false); } };
     window.addEventListener('popstate', pop); document.addEventListener('pointerdown', closeMenu); document.addEventListener('keydown', escape);
     return () => { window.removeEventListener('popstate', pop); document.removeEventListener('pointerdown', closeMenu); document.removeEventListener('keydown', escape); uploadController.current?.abort(); };
   }, []);
@@ -95,20 +99,35 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
     if (activeUpload.current) { setError('업로드를 완료하거나 취소한 뒤 로그아웃하세요.'); return; }
     try { await api('/logout', { method: 'POST' }); onLogout(); } catch (reason) { setError((reason as Error).message); }
   }
-  async function startUpload(files: File[]) {
+  async function startUpload(files: File[], folder = false) {
     if (activeUpload.current) { setError('진행 중인 업로드를 먼저 완료해 주세요.'); return; }
     if (!files.length) return;
+    let tasks;
+    try { tasks = planUploads(files, path, folder); }
+    catch (reason) { setError((reason as Error).message); return; }
     activeUpload.current = true; setUploading(true);
     const controller = new AbortController(); uploadController.current = controller;
-    const targetPath = path;
-    setUploads(files.map((file) => ({ name: file.name, progress: 0, status: 'waiting' })));
+    const prepared = new Set<string>();
+    const blocked = new Map<string, string>();
+    setUploads(tasks.map((task) => ({ name: task.displayName, progress: 0, status: 'waiting' })));
     const update = (index: number, changes: Partial<UploadItem>) => setUploads((current) => current.map((item, i) => i === index ? { ...item, ...changes } : item));
-    for (let index = 0; index < files.length; index++) {
+    for (let index = 0; index < tasks.length; index++) {
+      const task = tasks[index];
       if (controller.signal.aborted) { update(index, { status: 'failed', error: '업로드를 취소했습니다.' }); continue; }
-      if (listing && files[index].size > listing.max_upload_bytes) { update(index, { status: 'failed', error: `파일 크기 제한: ${bytes(listing.max_upload_bytes)}` }); continue; }
-      update(index, { status: 'uploading' });
-      try { await upload(files[index], targetPath, (progress) => update(index, { progress }), controller.signal); update(index, { status: 'done', progress: 100 }); }
-      catch (reason) { update(index, { status: 'failed', error: (reason as Error).message }); }
+      if (listing && task.file.size > listing.max_upload_bytes) { update(index, { status: 'failed', error: `파일 크기 제한: ${bytes(listing.max_upload_bytes)}` }); continue; }
+      try {
+        if (folder && !prepared.has(task.directory)) {
+          if (blocked.has(task.directory)) throw new Error(blocked.get(task.directory));
+          update(index, { status: 'preparing' });
+          try {
+            await api('/folders/ensure', { method: 'POST', body: JSON.stringify({ path: task.directory }), signal: controller.signal });
+          } catch (reason) { blocked.set(task.directory, (reason as Error).message); throw reason; }
+          prepared.add(task.directory);
+        }
+        update(index, { status: 'uploading' });
+        await upload(task.file, task.directory, (progress) => update(index, { progress }), controller.signal);
+        update(index, { status: 'done', progress: 100 });
+      } catch (reason) { update(index, { status: 'failed', error: controller.signal.aborted ? '업로드를 취소했습니다.' : (reason as Error).message }); }
     }
     activeUpload.current = false; setUploading(false); uploadController.current = null;
     void refresh();
@@ -116,7 +135,7 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
   function drop(event: DragEvent) {
     event.preventDefault(); dragDepth.current = 0; setDrag(false);
     const directories = Array.from(event.dataTransfer.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory);
-    if (directories) { setError('폴더 업로드는 지원하지 않습니다. 폴더를 만든 뒤 파일을 올려 주세요.'); return; }
+    if (directories) { setError('폴더는 업로드 메뉴의 폴더 업로드에서 선택해 주세요.'); return; }
     void startUpload(Array.from(event.dataTransfer.files));
   }
   const entries = useMemo(() => {
@@ -145,8 +164,9 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
       <div className="sidebar-bottom"><div className="storage-title"><HardDrive size={17} /><span>저장 공간</span><span>{Math.round(usedPercent)}%</span></div><div className="storage-bar"><span style={{ width: `${usedPercent}%` }} /></div><div className="storage-numbers">{listing ? <><strong>{bytes(listing.storage.free)}</strong> 사용 가능</> : '저장소 확인 중'}</div><div className="storage-caption">호스트 디스크 전체 기준</div><div className="owner-profile"><div className="avatar">{session.username.slice(0, 1).toUpperCase()}</div><div><strong>{session.username}</strong><span>개인 계정</span></div><button className="icon-button" aria-label="로그아웃" title="로그아웃" onClick={logout}><LogOut size={18} /></button></div></div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="메뉴 열기" onClick={() => setSidebar(true)}><Menu size={23} /></button><span className="topbar-label">나의 작은 저장소</span></div><div className="topbar-right"><span className="private-badge"><span />개인 저장소</span><button className="icon-button refresh-button" onClick={() => void refresh()} aria-label="새로고침" disabled={loading}><RefreshCw size={18} className={loading ? 'spinning' : ''} /></button></div></header>
-      <main className="main-content"><div className="page-heading"><div><div className="eyebrow">YOUR FILES, YOUR SPACE</div><h1>내 파일<span aria-hidden="true" className="heading-dot">.</span></h1><p>필요한 파일을 모으고, 편하게 꺼내보세요.</p></div><div className="page-actions"><button className="button secondary" aria-label="현재 폴더 ZIP 다운로드" title="현재 폴더 ZIP 다운로드" onClick={() => void downloadArchive(path).catch((reason) => setError(reason.message))}><FileArchive size={17} /><span>ZIP 다운로드</span></button><button className="button secondary" onClick={() => setAction({ type: 'folder' })}><FolderPlus size={17} />새 폴더</button><button className="button primary" onClick={() => input.current?.click()} disabled={uploading}><ArrowUpFromLine size={18} />업로드</button></div></div>
+      <main className="main-content"><div className="page-heading"><div><div className="eyebrow">YOUR FILES, YOUR SPACE</div><h1>내 파일<span aria-hidden="true" className="heading-dot">.</span></h1><p>필요한 파일을 모으고, 편하게 꺼내보세요.</p></div><div className="page-actions"><button className="button secondary" aria-label="현재 폴더 ZIP 다운로드" title="현재 폴더 ZIP 다운로드" onClick={() => void downloadArchive(path).catch((reason) => setError(reason.message))}><FileArchive size={17} /><span>ZIP 다운로드</span></button><button className="button secondary" onClick={() => setAction({ type: 'folder' })}><FolderPlus size={17} />새 폴더</button><div className="upload-picker"><button className="button primary" onClick={() => setUploadMenu(!uploadMenu)} disabled={uploading} aria-expanded={uploadMenu}><ArrowUpFromLine size={18} />업로드<ChevronDown size={14} /></button>{uploadMenu && <div className="file-popover upload-popover"><button onClick={() => { setUploadMenu(false); input.current?.click(); }}><ArrowUpFromLine size={16} />파일 업로드</button><button disabled={!folderSupported} title={!folderSupported ? "이 브라우저는 폴더 선택을 지원하지 않습니다." : "하위 폴더 구조를 유지해서 업로드"} onClick={() => { setUploadMenu(false); folderInput.current?.click(); }}><FolderClosed size={16} />폴더 업로드</button></div>}</div></div></div>
         <input ref={input} type="file" multiple className="hidden-file-input" aria-label="업로드할 파일 선택" onChange={(event) => { void startUpload(Array.from(event.target.files || [])); event.target.value = ''; }} />
+        <input ref={(element) => { folderInput.current = element; element?.setAttribute("webkitdirectory", ""); }} type="file" multiple className="hidden-file-input" aria-label="업로드할 폴더 선택" onChange={(event) => { void startUpload(Array.from(event.target.files || []), true); event.target.value = ''; }} />
         <section className="summary-cards" aria-label="현재 폴더 요약"><div className="summary-card"><span className="summary-icon green"><FolderClosed size={21} strokeWidth={1.5} /></span><div><span>현재 폴더의 파일</span><strong>{fileCount}<small>개</small></strong></div><span className="summary-decoration">FILES</span></div><div className="summary-card"><span className="summary-icon amber"><FolderPlus size={21} strokeWidth={1.5} /></span><div><span>하위 폴더</span><strong>{folderCount}<small>개</small></strong></div><span className="summary-decoration">FOLDERS</span></div><div className="summary-card"><span className="summary-icon blue"><HardDrive size={21} strokeWidth={1.5} /></span><div><span>현재 폴더의 파일 용량</span><strong className="size-value">{bytes(currentSize)}</strong></div><span className="summary-decoration">STORAGE</span></div></section>
         {error && <div className="error-banner" role="alert"><CircleAlert size={18} /><span>{error}</span><button className="icon-button" aria-label="오류 닫기" onClick={() => setError('')}><X size={16} /></button></div>}
         <section className="files-panel"><div className="files-toolbar"><div className="breadcrumbs" aria-label="현재 경로"><button onClick={() => navigate('')}>전체 파일</button>{crumbs.map((crumb, index) => <span key={index}><ChevronRight size={14} /><button onClick={() => navigate(crumbs.slice(0, index + 1).join('/'))}>{crumb}</button></span>)}</div><div className="file-controls"><div className="search-input"><Search size={17} /><input aria-label="현재 폴더 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="현재 폴더에서 검색" />{search && <button className="icon-button" aria-label="검색 지우기" onClick={() => setSearch('')}><X size={14} /></button>}</div><select aria-label="정렬" value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">이름순</option><option value="modified">최신순</option><option value="size">크기순</option></select><div className="view-toggle"><button className={layout === 'list' ? 'active' : ''} aria-label="목록 보기" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List size={18} /></button><button className={layout === 'grid' ? 'active' : ''} aria-label="격자 보기" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><Grid2X2 size={17} /></button></div></div></div>
@@ -165,7 +185,7 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
       </main>
     </div>
     {drag && <div className="drop-overlay"><div><UploadCloud size={50} strokeWidth={1.2} /><h2>여기에 파일을 놓아주세요</h2><p>{path || '전체 파일'}에 업로드합니다</p></div></div>}
-    {uploads.length > 0 && <section className="upload-panel" aria-label="업로드 상태" aria-live="polite"><div className="upload-heading"><span><UploadCloud size={18} />{uploading ? '파일을 올리고 있어요' : '업로드 결과'}</span><button className="icon-button" aria-label={uploading ? '업로드 취소' : '업로드 결과 닫기'} onClick={() => uploading ? uploadController.current?.abort() : setUploads([])}><X size={18} /></button></div><div className="upload-items">{uploads.map((item, index) => <div className={`upload-item ${item.status}`} key={index}><span className="upload-status-icon">{item.status === 'done' ? <Check size={17} /> : item.status === 'failed' ? <CircleAlert size={17} /> : <ArrowUpFromLine size={17} />}</span><div><strong>{item.name}</strong><span>{item.status === 'failed' ? item.error : item.status === 'done' ? '업로드 완료' : item.status === 'waiting' ? '대기 중' : item.progress === 100 ? '파일 저장 중…' : `${item.progress}%`}</span>{item.status === 'uploading' && <progress max={100} value={item.progress} />}</div></div>)}</div></section>}
+    {uploads.length > 0 && <section className="upload-panel" aria-label="업로드 상태" aria-live="polite"><div className="upload-heading"><span><UploadCloud size={18} />{uploading ? '파일을 올리고 있어요' : '업로드 결과'}</span><button className="icon-button" aria-label={uploading ? '업로드 취소' : '업로드 결과 닫기'} onClick={() => uploading ? uploadController.current?.abort() : setUploads([])}><X size={18} /></button></div><div className="upload-items">{uploads.map((item, index) => <div className={`upload-item ${item.status}`} key={index}><span className="upload-status-icon">{item.status === 'done' ? <Check size={17} /> : item.status === 'failed' ? <CircleAlert size={17} /> : <ArrowUpFromLine size={17} />}</span><div><strong title={item.name}>{item.name}</strong><span>{item.status === 'failed' ? item.error : item.status === 'done' ? '업로드 완료' : item.status === 'waiting' ? '대기 중' : item.status === 'preparing' ? '폴더 준비 중…' : item.progress === 100 ? '파일 저장 중…' : `${item.progress}%`}</span>{item.status === 'uploading' && <progress max={100} value={item.progress} />}</div></div>)}</div></section>}
     {viewer && <Suspense fallback={<div className="viewer-opening"><Spinner /></div>}><Viewer entry={viewer} onClose={() => setViewer(null)} /></Suspense>}
     {action && <ActionDialog key={action.type + ('entry' in action ? action.entry.path : '')} action={action} path={path} onClose={() => setAction(null)} onDone={() => { setAction(null); void refresh(); }} />}
   </div>;

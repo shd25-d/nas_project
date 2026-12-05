@@ -18,7 +18,7 @@ test('file lifecycle and previews on desktop', async ({ page }) => {
   await page.getByLabel('폴더 이름').fill('테스트 폴더');
   await page.getByRole('button', { name: '만들기', exact: true }).click();
   await page.getByRole('button', { name: '테스트 폴더 열기' }).click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('휴대폰에서도 읽어요') });
+  await page.locator('input[aria-label="업로드할 파일 선택"]').setInputFiles({ name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('휴대폰에서도 읽어요') });
   await expect(page.getByRole('button', { name: 'hello.txt 열기' })).toBeVisible();
   await page.getByRole('button', { name: 'hello.txt 열기' }).click();
   await expect(page.getByRole('dialog')).toContainText('휴대폰에서도 읽어요');

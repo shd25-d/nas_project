@@ -66,6 +66,9 @@ def main():
                                        content=(original[i:i + 65536] for i in range(0, len(original), 65536)))
                 assert response.status_code == 201, response.text
                 assert client.get('/api/content', params={'path': '자료/binary.bin'}).content == original
+                assert client.post('/api/folders/ensure', json={'path': '자료/import/child'}).status_code == 200
+                assert client.post('/api/folders/ensure', json={'path': '자료/import/child'}).status_code == 200
+                assert client.post('/api/upload', params={'path': '자료/import/child', 'name': 'note.txt'}, content=b'folder structure').status_code == 201
                 result = client.get('/api/archive', params={'path': '자료'})
                 assert result.status_code == 200
                 assert client.get('/api/archive', params={'path': '자료', 'check': 'true'}).json() == {'filename': '자료.zip'}
@@ -79,6 +82,7 @@ def main():
                 run('restart', 'nas')
                 ready(client)
                 assert client.get('/api/session').status_code == 200
+                assert client.get('/api/content', params={'path': '자료/import/child/note.txt'}).content == b'folder structure'
                 assert client.get('/api/content', params={'path': '자료/binary.bin'}).content == original
                 part = client.get('/api/content', params={'path': '자료/binary.bin'}, headers={'Range': 'bytes=7-25'})
                 assert part.status_code == 206 and part.content == original[7:26]
@@ -86,7 +90,7 @@ def main():
                 assert client.patch('/api/entry', json={'path': '자료/binary.bin', 'destination': 'renamed.bin'}).status_code == 200
                 assert client.delete('/api/entry?path=renamed.bin').status_code == 200
                 assert client.get('/api/content?path=renamed.bin').status_code == 404
-                print('PASS: non-root Docker app, login, 2 MiB streamed upload/download, folder ZIP, DOCX, local PDF assets, rename/delete, Range, account and file persistence across restart')
+                print('PASS: non-root Docker app, folder upload paths, 2 MiB streaming, folder ZIP, DOCX, PDF assets, rename/delete, Range, restart persistence')
         finally:
             print(run('down', '--remove-orphans').strip())
 

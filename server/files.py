@@ -26,6 +26,10 @@ class Move(BaseModel):
     destination: str = Field(min_length=1, max_length=4096)
 
 
+class FolderPath(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
 @router.get('/files', dependencies=[Depends(authenticated)])
 def listing(request: Request, path: str = ''):
     result = request.app.state.storage.list(path)
@@ -38,6 +42,12 @@ def listing(request: Request, path: str = ''):
 @router.post('/folders', status_code=201, dependencies=[Depends(mutation)])
 def mkdir(body: Folder, request: Request):
     request.app.state.storage.mkdir(body.path, body.name)
+    return {'ok': True}
+
+
+@router.post('/folders/ensure', dependencies=[Depends(mutation)])
+def ensure_folder(body: FolderPath, request: Request):
+    request.app.state.storage.ensure_directory(body.path)
     return {'ok': True}
 
 

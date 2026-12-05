@@ -174,6 +174,28 @@ class Storage:
         with self.lock, self.directory(path) as fd, translate_errors():
             os.mkdir(name, mode=0o750, dir_fd=fd)
 
+    def ensure_directory(self, path: str):
+        parts = components(path)
+        # Validate all components before creating any directory.
+        for part in parts:
+            filename(part)
+        with self.lock, self.directory('') as root, translate_errors():
+            current = os.dup(root)
+            try:
+                for part in parts:
+                    try:
+                        os.mkdir(part, mode=0o750, dir_fd=current)
+                    except FileExistsError:
+                        pass
+                    try:
+                        child = os.open(part, DIR_FLAGS, dir_fd=current)
+                    except NotADirectoryError:
+                        raise HTTPException(409, '폴더 경로에 같은 이름의 파일 또는 폴더로 사용할 수 없는 항목이 있습니다.')
+                    os.close(current)
+                    current = child
+            finally:
+                os.close(current)
+
     def move(self, source, destination):
         source_parts = components(source, allow_root=False)
         dest_parts = components(destination, allow_root=False)

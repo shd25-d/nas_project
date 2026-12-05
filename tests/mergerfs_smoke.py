@@ -63,6 +63,15 @@ def main():
                         assert archive.namelist() == ['nested/', 'nested/nested.txt']
                         assert archive.read('nested/nested.txt') == body
                         assert archive.testzip() is None
+                for _ in range(2):
+                    prepare = urllib.request.Request(base + '/folders/ensure', data=json.dumps({'path': 'nested/selected/child'}).encode(), headers={'Content-Type': 'application/json', 'X-CSRF-Token': token})
+                    with client.open(prepare) as response:
+                        assert response.status == 200
+                request = urllib.request.Request(base + '/upload?path=nested/selected/child&name=note.txt', data=body, headers={'X-CSRF-Token': token})
+                with client.open(request) as response:
+                    assert response.status == 201
+                with client.open(base + '/content?path=nested/selected/child/note.txt') as response:
+                    assert response.read() == body
                 # Prove whether the real mounted filesystem rejects the native exclusive rename.
                 fd = os.open(settings.files_dir, os.O_RDONLY | os.O_DIRECTORY)
                 try:
@@ -80,7 +89,7 @@ def main():
                 else:
                     raise AssertionError('Existing destination was not rejected')
                 assert (settings.files_dir / 'root.txt').read_bytes() == body
-                print('PASS: real mergerfs, two branches, epmfs policy, root/nested upload and download, folder ZIP, byte equality, no-overwrite collision', flush=True)
+                print('PASS: real mergerfs, two branches, epmfs, folder upload paths, root/nested streaming, folder ZIP, byte equality, no-overwrite collision', flush=True)
         finally:
             if server:
                 server.terminate()

@@ -21,4 +21,7 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition:none!important}}
 .sidebar{overflow-y:auto;overscroll-behavior:contain}
 .sidebar-brand,.workspace-label,.category-nav,.sidebar-bottom{flex-shrink:0}
+.upload-picker{position:relative;min-width:0}
+.upload-popover{top:calc(100% + 7px);width:172px;z-index:40}
+@media(max-width:540px){.page-heading>.page-actions{flex-wrap:wrap}.page-actions>.upload-picker{flex:1}.upload-picker>.button{width:100%}}
 @media(max-width:800px){.sidebar{visibility:hidden}.sidebar.open{visibility:visible}}
