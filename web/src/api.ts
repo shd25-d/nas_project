@@ -64,9 +64,12 @@ export function upload(file: File, path: string, onProgress: (progress: number) 
       cleanup();
       if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
       if (xhr.status === 401) window.dispatchEvent(new Event('nas:unauthorized'));
-      let message = '업로드에 실패했습니다.';
-      try { message = JSON.parse(xhr.responseText).detail || message; } catch { /* non-JSON response */ }
-      reject(new Error(message));
+      let message = xhr.status === 413 ? '업로드 요청이 서버의 크기 제한을 초과했습니다.' : '업로드에 실패했습니다.';
+      try {
+        const detail = JSON.parse(xhr.responseText).detail;
+        if (typeof detail === 'string' && detail.trim()) message = detail;
+      } catch { /* A proxy or unhandled server error may return HTML or plain text. */ }
+      reject(new APIError(`${message} (HTTP ${xhr.status})`, xhr.status));
     };
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) { cleanup(); reject(new Error('업로드를 취소했습니다.')); return; }

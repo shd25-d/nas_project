@@ -60,3 +60,26 @@ test('folder upload merges directories, keeps existing files, and uploads remain
     expect(await (await page.request.get('/api/content', { params: { path: '폴더 병합/하위/new.txt' } })).text()).toBe('new contents');
   } finally { await rm(temporary, { recursive: true, force: true }); }
 });
+
+test('folder upload saves a database and four binary PNG files with spaces and underscores', async ({ page }) => {
+  const temporary = await mkdtemp(join(tmpdir(), 'moru-png-'));
+  const folder = join(temporary, 'PNG upload_check');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=', 'base64');
+  const files: [string, Buffer][] = [
+    ['sample.db', Buffer.from('SQLite format 3\0')],
+    ['image one.png', png], ['image_two.png', png],
+    ['child images/image three.png', png], ['child images/image_four.png', png],
+  ];
+  try {
+    await mkdir(join(folder, 'child images'), { recursive: true });
+    for (const [relative, body] of files) await writeFile(join(folder, relative), body);
+    await login(page);
+    await page.getByLabel('업로드할 폴더 선택').setInputFiles(folder);
+    await expect(page.getByRole('region', { name: '업로드 상태' }).getByText('업로드 완료', { exact: true })).toHaveCount(5);
+    for (const [relative, body] of files) {
+      const response = await page.request.get('/api/content', { params: { path: `PNG upload_check/${relative}` } });
+      expect(response.status()).toBe(200);
+      expect(await response.body()).toEqual(body);
+    }
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+});
