@@ -93,16 +93,33 @@ function MediaView({ entry }: { entry: Entry }) {
   </div>;
 }
 
-export default function Viewer({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+export default function Viewer({ entry, files, onSelect, onClose }: { entry: Entry; files: Entry[]; onSelect: (entry: Entry) => void; onClose: () => void }) {
   const [downloadError, setDownloadError] = useState('');
+  const downloadRequest = useRef(0);
+  const index = files.findIndex((file) => file.path === entry.path);
+  const previous = files[index - 1];
+  const next = index >= 0 ? files[index + 1] : undefined;
+  useEffect(() => {
+    setDownloadError('');
+    return () => { downloadRequest.current++; };
+  }, [entry.path]);
   return <Dialog title={entry.name} onClose={onClose} className="viewer-dialog">
-    <div className="viewer-body">
+    <nav className="viewer-navigation" aria-label="같은 폴더 파일 이동">
+      <button className="icon-button" aria-label="이전 파일" title={previous ? `이전 파일: ${previous.name}` : '이전 파일 없음'} disabled={!previous} onClick={() => previous && onSelect(previous)}><ChevronLeft size={22} /></button>
+      <span aria-live="polite">{index >= 0 ? `${index + 1} / ${files.length}` : '—'}</span>
+      <button className="icon-button" aria-label="다음 파일" title={next ? `다음 파일: ${next.name}` : '다음 파일 없음'} disabled={!next} onClick={() => next && onSelect(next)}><ChevronRight size={22} /></button>
+    </nav>
+    <div className="viewer-body" key={entry.path}>
       {entry.kind === 'pdf' ? <PDFView path={entry.path} /> :
         ['text', 'docx'].includes(entry.kind) ? <DocumentView entry={entry} /> :
           ['image', 'video', 'audio'].includes(entry.kind) ? <MediaView entry={entry} /> :
             <div className="unsupported"><FileQuestion size={48} strokeWidth={1.3} /><h3>미리보기를 지원하지 않는 파일</h3><p>원본을 다운로드해서 확인해 주세요.</p></div>}
     </div>
     {downloadError && <p className="form-error" role="alert">{downloadError}</p>}
-    <div className="viewer-footer"><span>{bytes(entry.size)}<span className="footer-date"> · {new Date(entry.modified * 1000).toLocaleDateString('ko-KR')}</span></span><a className="button primary" href={contentURL(entry.path, true)} download onClick={(event) => { event.preventDefault(); setDownloadError(''); void downloadFile(entry.path).catch((reason) => setDownloadError(reason.message)); }}><Download size={17} />원본 다운로드</a></div>
+    <div className="viewer-footer"><span>{bytes(entry.size)}<span className="footer-date"> · {new Date(entry.modified * 1000).toLocaleDateString('ko-KR')}</span></span><a className="button primary" href={contentURL(entry.path, true)} download onClick={(event) => {
+      event.preventDefault(); setDownloadError('');
+      const request = ++downloadRequest.current;
+      void downloadFile(entry.path).catch((reason) => { if (request === downloadRequest.current) setDownloadError(reason.message); });
+    }}><Download size={17} />원본 다운로드</a></div>
   </Dialog>;
 }

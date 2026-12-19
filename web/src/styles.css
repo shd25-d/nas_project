@@ -22,6 +22,8 @@
 .sidebar{overflow-y:auto;overscroll-behavior:contain}
 .sidebar-brand,.workspace-label,.category-nav,.sidebar-bottom{flex-shrink:0}
 .upload-picker{position:relative;min-width:0}
+.viewer-navigation{display:flex;align-items:center;justify-content:center;gap:12px;padding:5px 16px;border-bottom:1px solid #e4e9dd;flex-shrink:0}
+.viewer-navigation .icon-button{width:44px;height:44px}.viewer-navigation>span{min-width:64px;text-align:center;font-size:11px;color:#7b8c6a;font-variant-numeric:tabular-nums}
 .upload-popover{top:calc(100% + 7px);width:172px;z-index:40}
 @media(max-width:540px){.page-heading>.page-actions{flex-wrap:wrap}.page-actions>.upload-picker{flex:1}.upload-picker>.button{width:100%}}
 @media(max-width:800px){.sidebar{visibility:hidden}.sidebar.open{visibility:visible}}

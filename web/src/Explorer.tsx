@@ -138,8 +138,11 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
     if (directories) { setError('폴더는 업로드 메뉴의 폴더 업로드에서 선택해 주세요.'); return; }
     void startUpload(Array.from(event.dataTransfer.files));
   }
+  const orderedEntries = useMemo(() => [...(listing?.entries || [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) ||
+    (sort === 'modified' ? b.modified - a.modified : sort === 'size' ? (b.size || 0) - (a.size || 0) : a.name.localeCompare(b.name, 'ko', { numeric: true }))), [listing, sort]);
+  const viewerFiles = useMemo(() => orderedEntries.filter((entry) => !entry.is_dir), [orderedEntries]);
   const entries = useMemo(() => {
-    const filtered = (listing?.entries || []).filter((entry) => {
+    return orderedEntries.filter((entry) => {
       const categoryMatch = category === 'all' || entry.is_dir ||
         (category === 'document' && ['pdf', 'docx'].includes(entry.kind)) ||
         (category === 'image' && entry.kind === 'image') ||
@@ -147,9 +150,7 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
         (category === 'code' && entry.kind === 'text');
       return categoryMatch && entry.name.toLocaleLowerCase().includes(search.toLocaleLowerCase());
     });
-    return filtered.sort((a, b) => Number(b.is_dir) - Number(a.is_dir) ||
-      (sort === 'modified' ? b.modified - a.modified : sort === 'size' ? (b.size || 0) - (a.size || 0) : a.name.localeCompare(b.name, 'ko', { numeric: true })));
-  }, [listing, category, search, sort]);
+  }, [orderedEntries, category, search]);
   const folderCount = listing?.entries.filter((entry) => entry.is_dir).length || 0;
   const fileCount = (listing?.entries.length || 0) - folderCount;
   const currentSize = listing?.entries.reduce((sum, entry) => sum + (entry.size || 0), 0) || 0;
@@ -186,7 +187,7 @@ export default function Explorer({ session, onLogout }: { session: Session; onLo
     </div>
     {drag && <div className="drop-overlay"><div><UploadCloud size={50} strokeWidth={1.2} /><h2>여기에 파일을 놓아주세요</h2><p>{path || '전체 파일'}에 업로드합니다</p></div></div>}
     {uploads.length > 0 && <section className="upload-panel" aria-label="업로드 상태" aria-live="polite"><div className="upload-heading"><span><UploadCloud size={18} />{uploading ? '파일을 올리고 있어요' : '업로드 결과'}</span><button className="icon-button" aria-label={uploading ? '업로드 취소' : '업로드 결과 닫기'} onClick={() => uploading ? uploadController.current?.abort() : setUploads([])}><X size={18} /></button></div><div className="upload-items">{uploads.map((item, index) => <div className={`upload-item ${item.status}`} key={index}><span className="upload-status-icon">{item.status === 'done' ? <Check size={17} /> : item.status === 'failed' ? <CircleAlert size={17} /> : <ArrowUpFromLine size={17} />}</span><div><strong title={item.name}>{item.name}</strong><span>{item.status === 'failed' ? item.error : item.status === 'done' ? '업로드 완료' : item.status === 'waiting' ? '대기 중' : item.status === 'preparing' ? '폴더 준비 중…' : item.progress === 100 ? '파일 저장 중…' : `${item.progress}%`}</span>{item.status === 'uploading' && <progress max={100} value={item.progress} />}</div></div>)}</div></section>}
-    {viewer && <Suspense fallback={<div className="viewer-opening"><Spinner /></div>}><Viewer entry={viewer} onClose={() => setViewer(null)} /></Suspense>}
+    {viewer && <Suspense fallback={<div className="viewer-opening"><Spinner /></div>}><Viewer entry={viewer} files={viewerFiles} onSelect={setViewer} onClose={() => setViewer(null)} /></Suspense>}
     {action && <ActionDialog key={action.type + ('entry' in action ? action.entry.path : '')} action={action} path={path} onClose={() => setAction(null)} onDone={() => { setAction(null); void refresh(); }} />}
   </div>;
 }
