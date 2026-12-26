@@ -93,6 +93,23 @@ def test_range_and_head(signed):
     assert result.headers['content-length'] == '10'
 
 
+@pytest.mark.parametrize('name', ['sample.mov', 'SAMPLE.MOV'])
+def test_mov_is_an_inline_video_with_range_support(signed, name):
+    data = (Path(__file__).parent / 'fixtures' / 'sample.mov').read_bytes()
+    assert upload(signed, name, data).status_code == 201
+    entry = next(item for item in signed.get('/api/files').json()['entries'] if item['name'] == name)
+    assert entry['kind'] == 'video'
+    response = signed.get('/api/content', params={'path': name}, headers={'Range': 'bytes=0-31'})
+    assert response.status_code == 206
+    assert response.headers['content-type'] == 'video/quicktime'
+    assert response.headers['content-disposition'].startswith('inline;')
+    assert response.content == data[:32]
+    assert response.headers['content-range'] == f'bytes 0-31/{len(data)}'
+    head = signed.head('/api/content', params={'path': name})
+    assert head.headers['content-length'] == str(len(data))
+    assert head.headers['content-type'] == 'video/quicktime'
+
+
 def test_mutations_require_csrf(signed):
     signed.headers.pop('X-CSRF-Token')
     assert upload(signed, 'x.txt').status_code == 403

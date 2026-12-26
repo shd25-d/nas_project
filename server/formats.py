@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 TEXT = {'py', 'cpp', 'c', 'h', 'hpp', 'js', 'jsx', 'ts', 'tsx', 'json', 'md', 'txt', 'log',
         'css', 'html', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'sh', 'sql', 'rs', 'go', 'java', 'csv', 'dockerfile'}
 IMAGES = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp'}
-VIDEO = {'mp4': 'video/mp4', 'webm': 'video/webm'}
+VIDEO = {'mp4': 'video/mp4', 'webm': 'video/webm', 'mov': 'video/quicktime'}
 AUDIO = {'mp3': 'audio/mpeg', 'wav': 'audio/wav', 'ogg': 'audio/ogg'}
 
 

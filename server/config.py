@@ -8,7 +8,7 @@ class Settings:
     files_dir: Path = field(default_factory=lambda: Path(os.getenv('NAS_FILES_DIR', 'data/files')))
     app_dir: Path = field(default_factory=lambda: Path(os.getenv('NAS_APP_DIR', 'data/app')))
     static_dir: Path = field(default_factory=lambda: Path(os.getenv('NAS_STATIC_DIR', 'web/dist')))
-    max_upload_bytes: int = field(default_factory=lambda: int(os.getenv('NAS_MAX_UPLOAD_BYTES', str(10 * 1024 ** 3))))
+    max_upload_bytes: int = field(default_factory=lambda: int(os.getenv('NAS_MAX_UPLOAD_BYTES', str(20 * 1024 ** 3))))
     session_seconds: int = field(default_factory=lambda: int(os.getenv('NAS_SESSION_SECONDS', '604800')))
     secure_cookie: bool = field(default_factory=lambda: os.getenv('NAS_SECURE_COOKIE', 'false').lower() == 'true')
 

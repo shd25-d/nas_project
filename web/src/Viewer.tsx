@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileQuestion, Minus, Plus, AlertCircle } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
@@ -84,12 +84,22 @@ function DocumentView({ entry }: { entry: Entry }) {
 
 function MediaView({ entry }: { entry: Entry }) {
   const [error, setError] = useState(false);
-  const failed = () => { setError(true); void api('/session').catch(() => {}); };
+  const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const failed = useCallback(() => { setError(true); void api('/session').catch(() => {}); }, []);
+  useEffect(() => {
+    const element = video.current || audio.current;
+    if (!element) return;
+    element.addEventListener('error', failed);
+    // A small/cached response can fail before the listener is attached.
+    if (element.error) failed();
+    return () => element.removeEventListener('error', failed);
+  }, [entry.path, failed]);
   if (error) return <div className="preview-error"><AlertCircle /><p>이 파일을 표시하지 못했습니다.<br />브라우저가 지원하지 않는 형식이나 코덱일 수 있습니다. 원본을 다운로드하세요.</p></div>;
   return <div className={`media-view media-${entry.kind}`}>
     {entry.kind === 'image' && <img src={contentURL(entry.path)} alt={entry.name} onError={failed} />}
-    {entry.kind === 'video' && <video src={contentURL(entry.path)} controls playsInline preload="metadata" onError={failed}>동영상 재생을 지원하지 않는 브라우저입니다.</video>}
-    {entry.kind === 'audio' && <><FileIcon kind="audio" large /><h3>{entry.name}</h3><audio src={contentURL(entry.path)} controls preload="metadata" onError={failed} /></>}
+    {entry.kind === 'video' && <video ref={video} src={contentURL(entry.path)} controls playsInline preload="metadata">동영상 재생을 지원하지 않는 브라우저입니다.</video>}
+    {entry.kind === 'audio' && <><FileIcon kind="audio" large /><h3>{entry.name}</h3><audio ref={audio} src={contentURL(entry.path)} controls preload="metadata" /></>}
   </div>;
 }
 
